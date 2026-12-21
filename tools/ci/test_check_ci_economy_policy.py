@@ -68,7 +68,14 @@ jobs:
           needs.full-ci-approval.result == 'success'
         )
       )
-    runs-on: macos-15
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - run: |
+          xcode_version="$(xcodebuild -version)"
+          grep -Fxq 'Xcode 27.3' <<< "$xcode_version"
+          grep -Fxq 'Build version 27C47' <<< "$xcode_version"
   evidence-bundle:
     if: >-
       always() &&
@@ -201,6 +208,13 @@ class CIEconomyPolicyTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertTrue(any("group:" in error for error in policy.check_ci_workflow(path)))
+
+    def test_mac_job_rejects_toolchain_drift(self) -> None:
+        for token in ("xcode-27", "Xcode_27.3.app", "Xcode 27.3", "27C47"):
+            with self.subTest(token=token), tempfile.TemporaryDirectory() as td:
+                path = Path(td) / "ci.yml"
+                path.write_text(GOOD_CI.replace(token, "other"), encoding="utf-8")
+                self.assertTrue(any("sdk-platform" in error for error in policy.check_ci_workflow(path)))
 
     def test_mac_job_without_explicit_approval_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as td:

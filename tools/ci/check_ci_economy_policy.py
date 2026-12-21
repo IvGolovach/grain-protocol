@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 REQUIRED_CONTEXT = "CI gate"
-ALLOWED_HOSTED_RUNNERS = {"ubuntu-latest", "macos-15"}
+ALLOWED_HOSTED_RUNNERS = {"ubuntu-latest", "xcode-27"}
 GATE_EVALUATOR_CONSTANTS = ("BASE_JOBS", "FULL_JOBS", "MAIN_JOBS", "APPROVAL_JOB")
 
 
@@ -67,7 +67,7 @@ def check_ci_workflow(path: Path) -> list[str]:
         if token in text:
             errors.append(f"ci: forbidden trigger or runner token present: {token}")
 
-    if text.count("runs-on: macos-15") != 1:
+    if text.count("runs-on: xcode-27") != 1:
         errors.append("ci: sdk-platform must be the only macOS job")
 
     sdk = job_block(text, "sdk-platform")
@@ -78,7 +78,10 @@ def check_ci_workflow(path: Path) -> list[str]:
         "github.event_name != 'pull_request'",
         "needs.scope.outputs.full_required == 'true'",
         "needs.full-ci-approval.result == 'success'",
-        "runs-on: macos-15",
+        "runs-on: xcode-27",
+        "DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer",
+        "grep -Fxq 'Xcode 27.3'",
+        "grep -Fxq 'Build version 27C47'",
     ):
         if token not in sdk:
             errors.append(f"ci:sdk-platform: missing token: {token}")
