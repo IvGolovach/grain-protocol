@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 REQUIRED_CONTEXT = "CI gate"
-ALLOWED_HOSTED_RUNNERS = {"ubuntu-latest", "macos-15"}
+ALLOWED_HOSTED_RUNNERS = {"ubuntu-latest", "xcode-27"}
 GATE_EVALUATOR_CONSTANTS = ("BASE_JOBS", "FULL_JOBS", "MAIN_JOBS", "APPROVAL_JOB")
 
 
@@ -37,6 +37,32 @@ def check_upload_retention(text: str) -> list[str]:
     if upload_count == 0:
         errors.append("ci: expected at least one upload-artifact step")
     return errors
+
+
+def check_xcode_job(job: str, job_id: str) -> list[str]:
+    # Both SDK jobs must validate the selected toolchain before checking out code.
+    # Match the active step, not a comment or the text of a later shell command.
+    required = r"""    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - name: Verify Xcode 27.3 (27C47)
+        run: |
+          xcode_version="$(xcodebuild -version)"
+          printf '%s\n' "$xcode_version"
+          grep -Fxq 'Xcode 27.3' <<< "$xcode_version"
+          grep -Fxq 'Build version 27C47' <<< "$xcode_version"
+"""
+    if required not in job:
+        return [f"ci:{job_id}: expected the hosted Xcode 27.3 (27C47) verification step"]
+    return []
+
+
+def check_release_workflow(path: Path) -> list[str]:
+    if not path.is_file():
+        return [f"ci: missing workflow {path}"]
+    job_id = "sdk-release-package"
+    return check_xcode_job(job_block(path.read_text(encoding="utf-8"), job_id), job_id)
 
 
 def check_ci_workflow(path: Path) -> list[str]:
@@ -67,10 +93,11 @@ def check_ci_workflow(path: Path) -> list[str]:
         if token in text:
             errors.append(f"ci: forbidden trigger or runner token present: {token}")
 
-    if text.count("runs-on: macos-15") != 1:
+    if text.count("runs-on: xcode-27") != 1:
         errors.append("ci: sdk-platform must be the only macOS job")
 
     sdk = job_block(text, "sdk-platform")
+    errors.extend(check_xcode_job(sdk, "sdk-platform"))
     for token in (
         "needs: [scope, full-ci-approval]",
         "always() &&",
@@ -78,7 +105,6 @@ def check_ci_workflow(path: Path) -> list[str]:
         "github.event_name != 'pull_request'",
         "needs.scope.outputs.full_required == 'true'",
         "needs.full-ci-approval.result == 'success'",
-        "runs-on: macos-15",
     ):
         if token not in sdk:
             errors.append(f"ci:sdk-platform: missing token: {token}")
@@ -353,6 +379,7 @@ def main() -> int:
     args = parse_args()
     errors = [
         *check_ci_workflow(Path(args.ci)),
+        *check_release_workflow(Path(args.workflows_dir) / "release-evidence.yml"),
         *check_ci_gate_job_parity(Path(args.ci), Path(args.gate_evaluator)),
         *check_no_self_hosted(Path(args.workflows_dir)),
         *check_ruleset_token_contract(Path(args.action), Path(args.ci)),

@@ -68,7 +68,16 @@ jobs:
           needs.full-ci-approval.result == 'success'
         )
       )
-    runs-on: macos-15
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - name: Verify Xcode 27.3 (27C47)
+        run: |
+          xcode_version="$(xcodebuild -version)"
+          printf '%s\\n' "$xcode_version"
+          grep -Fxq 'Xcode 27.3' <<< "$xcode_version"
+          grep -Fxq 'Build version 27C47' <<< "$xcode_version"
   evidence-bundle:
     if: >-
       always() &&
@@ -201,6 +210,21 @@ class CIEconomyPolicyTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertTrue(any("group:" in error for error in policy.check_ci_workflow(path)))
+
+    def test_both_sdk_jobs_require_active_xcode_checks(self) -> None:
+        for name, checker in (
+            ("ci.yml", policy.check_ci_workflow),
+            ("release-evidence.yml", policy.check_release_workflow),
+        ):
+            workflow = Path(".github/workflows") / name
+            self.assertEqual([], checker(workflow))
+            current = workflow.read_text(encoding="utf-8")
+            for token in ("xcode-27", "Xcode_27.3.app", "'Xcode 27.3'", "'Build version 27C47'", "grep -Fxq"):
+                with self.subTest(workflow=name, token=token), tempfile.TemporaryDirectory() as td:
+                    path = Path(td) / name
+                    replacement = "# grep -Fxq" if token == "grep -Fxq" else "other"
+                    path.write_text(current.replace(token, replacement), encoding="utf-8")
+                    self.assertTrue(any("Xcode" in error for error in checker(path)))
 
     def test_mac_job_without_explicit_approval_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as td:
